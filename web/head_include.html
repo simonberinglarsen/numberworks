@@ -13,6 +13,24 @@ html, body { background-color: #0b242c !important; overscroll-behavior: none; }
 #status { background-color: #0b242c !important; }
 </style>
 <script>
+/* Cap the WebGL backing resolution on very high-DPR phones (3x -> 2x = 2.25x fewer pixels to
+   fill and less canvas/GPU memory). Keeps long sessions smoother and the phone cooler; the
+   page still renders at 2x device pixels, which is sharp on a 390 pt wide phone screen. */
+(function () {
+  try {
+    var nativeDpr = window.devicePixelRatio || 1;
+    window.nwNativeDpr = nativeDpr;
+    var CAP = 2;
+    if (nativeDpr > CAP) {
+      Object.defineProperty(window, "devicePixelRatio", {
+        get: function () { return CAP; },
+        configurable: true
+      });
+    }
+  } catch (e) {}
+})();
+</script>
+<script>
 window.nwBuild = "__NW_BUILD__";
 /* ---------- persistent diagnostic log (localStorage ring buffer, survives reloads/crashes) ---------- */
 (function () {
@@ -30,13 +48,13 @@ window.nwBuild = "__NW_BUILD__";
   }
   function save(force) {
     var now = Date.now();
-    if (!force && now - lastFlush < 300) { return; }
+    if (!force && now - lastFlush < 800) { return; }
     lastFlush = now;
     try { localStorage.setItem(KEY, JSON.stringify(buf)); } catch (e) {}
   }
   function push(src, msg) {
     msg = String(msg);
-    if (msg.length > 600) { msg = msg.slice(0, 600) + "..."; }
+    if (msg.length > 420) { msg = msg.slice(0, 420) + "..."; }
     buf.push([stamp(), src, msg]);
     while (buf.length > MAX) { buf.shift(); }
     save(false);
@@ -180,7 +198,7 @@ window.nwCopyLog = function () {
   var memTxt = "n/a";
   try { if (window.performance && performance.memory) { memTxt = Math.round(performance.memory.usedJSHeapSize / 1048576) + "MB"; } } catch (e) {}
   push("boot", "=== page boot session=" + session + " ===");
-  push("boot", "build=" + window.nwBuild + " url=" + location.href + " standalone=" + isStandalone + " dpr=" + window.devicePixelRatio + " screen=" + screen.width + "x" + screen.height + " window=" + window.innerWidth + "x" + window.innerHeight + " jsMem=" + memTxt);
+  push("boot", "build=" + window.nwBuild + " url=" + location.href + " standalone=" + isStandalone + " dpr=" + window.devicePixelRatio + (window.nwNativeDpr && window.nwNativeDpr !== window.devicePixelRatio ? " (native " + window.nwNativeDpr + ")" : "") + " screen=" + screen.width + "x" + screen.height + " window=" + window.innerWidth + "x" + window.innerHeight + " jsMem=" + memTxt);
   push("boot", "ua=" + navigator.userAgent);
   if (prevTail && !prevClean) {
     push("boot", "WARNING previous session ended WITHOUT pagehide (crash / OS kill / force reload?) last entry: " + prevTail[0] + " [" + prevTail[1] + "] " + prevTail[2]);

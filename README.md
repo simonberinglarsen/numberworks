@@ -324,7 +324,18 @@ lines), written by both the page (`web/head_include.html`) and the game (`main.g
 - **Game**: boot info (engine, view/window size, memory), `floor_changed` (breadcrumb), level
   start/resume/complete/win, menu/settings/install clicks, `flash:` messages (errors/goals).
 - **Heartbeat every 3 s**: screen, level, depth, path size, tick count, win flag, speed, FPS,
-  live particle count, static memory, JS heap (`performance.memory` on Chromium) and cell size.
+  live particle count, cell size, items/machines on the active floor, **wasm linear heap MB**
+  (`engine.rtenv.HEAPU8.length/1MB` — works on iOS Safari where `performance.memory` doesn't
+  exist; JS heap MB is added on Chromium), Godot node count, orphan nodes, object count,
+  resource count, draw calls, primitives and texture memory (`RENDER_TEXTURE_MEM_USED`).
+- **Memory snapshot on events**: boot, menu, floor changes, level start (`level_ready`), WIN,
+  level complete and pause menu lines also end with `| wasm=… nodes=… orphan=… objs=… texmem=…`
+  so a crash right after an event still has numbers. Tool picks, palette picks, belt paths,
+  operator/duplicator/machine placements, erases, machine moves and speed toggles are logged too.
+- **High-DPR cap (phones)**: `head_include.html` caps `window.devicePixelRatio` at 2 before Godot
+  boots (iPhone 3x → 2x), cutting the WebGL backing store from ~1170×2391 to ~780×1594
+  (2.25× fewer pixels to shade, less canvas/GPU memory) while keeping the CSS layout identical;
+  the boot log shows `dpr=2 (native 3)`.
 
 **Which build am I running?** `publish.ps1` stamps each export with a build id
 (`yyyyMMdd-HHmmss`, e.g. `20261229-001531`) that is baked into `index.html` (`window.nwBuild`),

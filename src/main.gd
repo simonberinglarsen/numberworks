@@ -166,7 +166,7 @@ func _ready() -> void:
 		var bt = _js_eval("window.nwBuild || 'dev'")
 		if bt != null and str(bt) != "" and str(bt) != "<null>" and str(bt) != "null":
 			_build_tag = str(bt)
-	_log("game boot build=%s level=%d saved=%d web=%s engine=%s view=%s window=%s static_mem=%.1fMB" % [_build_tag, Sim.level, _saved_level, str(OS.has_feature("web")), str(Engine.get_version_info().get("string", "")), str(get_viewport().get_visible_rect().size), str(DisplayServer.window_get_size()), float(OS.get_static_memory_usage()) / 1048576.0])
+	_log("game boot build=%s level=%d saved=%d web=%s engine=%s view=%s window=%s | %s" % [_build_tag, Sim.level, _saved_level, str(OS.has_feature("web")), str(Engine.get_version_info().get("string", "")), str(get_viewport().get_visible_rect().size), str(DisplayServer.window_get_size()), _mem_tag()])
 
 	if _demo_mode:
 		start_level(Levels.TOTAL)       # demo factory needs all tools + the 4 classic buckets
@@ -838,15 +838,20 @@ func _status_line() -> String:
 		var vc = view.get("cell_px")
 		if vc != null:
 			vcell = float(vc)
+	var draws: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	var prims: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	var res_count: int = int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))
+	return "hb screen=%s level=%d depth=%d path=%d tick=%d win=%s speed=%d fps=%d parts=%d cell=%.1f items=%d mach=%d | %s res=%d draws=%d prims=%d" % [_screen_name(), Sim.level, d, Sim.path.size(), Sim.tick_count, str(Sim.win), Sim.speed, Engine.get_frames_per_second(), nparts, vcell, nitems, nmach, _mem_tag(), res_count, draws, prims]
+
+
+## Compact memory snapshot for event log lines (so a crash right after an event still has numbers).
+func _mem_tag() -> String:
 	var mem: String = str(_js_eval("(window.nwMem && window.nwMem()) || 'wasm=n/a'"))
 	var nodes: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
 	var orphans: int = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
 	var objs: int = int(Performance.get_monitor(Performance.OBJECT_COUNT))
-	var res_count: int = int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))
-	var draws: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
-	var prims: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 	var texmem: float = Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0
-	return "hb screen=%s level=%d depth=%d path=%d tick=%d win=%s speed=%d fps=%d parts=%d cell=%.1f items=%d mach=%d | %s nodes=%d orphan=%d objs=%d res=%d draws=%d prims=%d texmem=%.1fMB" % [_screen_name(), Sim.level, d, Sim.path.size(), Sim.tick_count, str(Sim.win), Sim.speed, Engine.get_frames_per_second(), nparts, vcell, nitems, nmach, mem, nodes, orphans, objs, res_count, draws, prims, texmem]
+	return "%s nodes=%d orphan=%d objs=%d texmem=%.1fMB" % [mem, nodes, orphans, objs, texmem]
 
 
 func _on_copy_log_pressed() -> void:
@@ -1218,7 +1223,7 @@ func _menu_footer_text() -> String:
 
 func show_main_menu() -> void:
 	_win_pending = false
-	_log("show_main_menu level=%d" % Sim.level)
+	_log("show_main_menu level=%d | %s" % [Sim.level, _mem_tag()])
 	_music_mode = "menu"
 	_ensure_music()            # menu theme ON by default as soon as the main menu is shown
 	menu_layer.visible = true
@@ -1293,6 +1298,7 @@ func start_level(n: int) -> void:
 	Sim.save_progress(n)
 	_saved_level = n
 	_flash(_goal_text(n), 4200)
+	_log("level_ready level=%d | %s" % [n, _mem_tag()])
 
 
 func _goal_text(n: int) -> String:
@@ -1316,7 +1322,7 @@ func _on_pause_pressed() -> void:
 func _open_ingame_menu() -> void:
 	if complete_layer.visible or menu_layer.visible:
 		return
-	_log("open_ingame_menu level=%d depth=%d" % [Sim.level, Sim.active_floor().depth])
+	_log("open_ingame_menu level=%d depth=%d | %s" % [Sim.level, Sim.active_floor().depth, _mem_tag()])
 	_close_palette()
 	_sfx("open", -8)
 	if view != null:
@@ -1348,7 +1354,7 @@ func _on_ingame_main_menu_pressed() -> void:
 
 
 func _show_complete() -> void:
-	_log("show_complete level=%d" % Sim.level)
+	_log("show_complete level=%d | %s" % [Sim.level, _mem_tag()])
 	var buckets: Array = []
 	for c in Sim.root.cells:
 		if c.type == GridCell.T.BUCKET:
@@ -1538,12 +1544,12 @@ func _on_floor_changed() -> void:
 	_refresh_title()
 	_rebuild_toolbar()
 	_refresh_hint()
-	_log("floor_changed path=%d depth=%d title=%s" % [Sim.path.size(), Sim.active_floor().depth, _title_text()])
+	_log("floor_changed path=%d depth=%d title=%s | %s" % [Sim.path.size(), Sim.active_floor().depth, _title_text(), _mem_tag()])
 
 
 func _on_win() -> void:
 	# the last bucket reached its goal: pause the sim, let the confetti pop, then show the overlay
-	_log("WIN level=%d tick=%d" % [Sim.level, Sim.tick_count])
+	_log("WIN level=%d tick=%d | %s" % [Sim.level, Sim.tick_count, _mem_tag()])
 	_refresh_title()
 	Sim.paused = true
 	_flash("LEVEL COMPLETE!", 5000)
