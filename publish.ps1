@@ -38,14 +38,32 @@ if (-not (Test-Path $Godot)) { Fail "Godot binary not found: $Godot" }
 $remote = (& git -C $repo remote get-url origin 2>$null)
 if (-not $remote) { Fail "no git 'origin' remote in $repo" }
 
-# ---- 1) export the web build -----------------------------------------------
-Write-Host "publish: exporting web build with $Godot ..." -ForegroundColor Cyan
-& $Godot --headless --path $repo --export-release "Web" "$repo\build\web\index.html" | Out-Null
-if ($LASTEXITCODE -ne 0) { Fail "web export failed (exit $LASTEXITCODE)" }
+# ---- 1) export the web build (fresh folder, so no stale files survive) ----
 $web = Join-Path $repo "build\web"
+if (Test-Path $web) { Remove-Item -Recurse -Force $web }
+New-Item -ItemType Directory -Force -Path $web | Out-Null
+Write-Host "publish: exporting web build with $Godot ..." -ForegroundColor Cyan
+& $Godot --headless --path $repo --export-release "Web" (Join-Path $web "index.html") | Out-Null
+if ($LASTEXITCODE -ne 0) { Fail "web export failed (exit $LASTEXITCODE)" }
 foreach ($f in @("index.html", "index.js", "index.wasm", "index.pck")) {
     if (-not (Test-Path (Join-Path $web $f))) { Fail "export is missing $f" }
 }
+
+# ---- 1b) copy PWA extras (manifest, icons, service worker with a fresh cache version) ----
+$pwaSrc = Join-Path $repo "web"
+$pwaFiles = @("manifest.webmanifest", "sw.js", "icon-192.png", "icon-512.png", "apple-touch-icon.png", "favicon.png")
+$stamp = Get-Date -Format "yyyyMMdd-HHmmss"
+foreach ($name in $pwaFiles) {
+    $src = Join-Path $pwaSrc $name
+    if (-not (Test-Path $src)) { Fail "web/$name not found" }
+    if ($name -eq "sw.js") {
+        $sw = (Get-Content $src -Raw).Replace("__BUILD__", $stamp).Replace("`r`n", "`n")
+        [System.IO.File]::WriteAllText((Join-Path $web "sw.js"), $sw)
+    } else {
+        Copy-Item $src (Join-Path $web $name) -Force
+    }
+}
+
 $pck = Get-Item (Join-Path $web "index.pck")
 Write-Host ("publish: export ok - index.pck {0:N0} KB" -f ($pck.Length / 1KB)) -ForegroundColor Cyan
 

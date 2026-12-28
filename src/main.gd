@@ -104,6 +104,9 @@ var _settings_dirty: bool = false
 var settings_layer: Control = null
 var menu_settings_btn: Button = null
 var ig_settings_btn: Button = null
+var install_btn: Button = null
+var install_layer: Control = null
+var _install_poll: float = 0.0
 var set_music_toggle: Button = null
 var set_sfx_toggle: Button = null
 var set_music_slider = null
@@ -130,6 +133,7 @@ func _ready() -> void:
 	_build_ingame_menu()
 	_build_complete_overlay()
 	_build_settings()
+	_build_install_info()
 	_build_audio()
 
 	Sim.changed.connect(_on_sim_changed)
@@ -183,6 +187,12 @@ func _process(delta: float) -> void:
 		if _win_delay <= 0.0:
 			_win_pending = false
 			_show_complete()
+	# web: the browser's install prompt can arrive a moment after the menu opens -> poll for it
+	if OS.has_feature("web") and menu_layer.visible and not settings_layer.visible and not install_layer.visible:
+		_install_poll -= delta
+		if _install_poll <= 0.0:
+			_install_poll = 0.4
+			_update_install_button()
 
 
 # ------------------------------------------------------------------ UI construction
@@ -394,6 +404,14 @@ func _build_main_menu() -> void:
 	_style_menu_button(menu_settings_btn, false)
 	menu_settings_btn.pressed.connect(_open_settings)
 	vb.add_child(menu_settings_btn)
+
+	# PWA install button: only shown on the web when the app can be installed (hidden elsewhere)
+	install_btn = Button.new()
+	install_btn.text = "INSTALL"
+	_style_menu_button(install_btn, false)
+	install_btn.visible = false
+	install_btn.pressed.connect(_on_install_pressed)
+	vb.add_child(install_btn)
 
 	menu_foot_lbl = Label.new()
 	menu_foot_lbl.text = "100 LEVELS"
@@ -735,6 +753,115 @@ func _on_sfx_vol_changed(v: float) -> void:
 		_sfx("click", -5)
 
 
+# ------------------------------------------------------------------ PWA install (web only)
+
+func _js_eval(expr: String):
+	if not OS.has_feature("web"):
+		return null
+	if not Engine.has_singleton("JavaScriptBridge"):
+		return null
+	return Engine.get_singleton("JavaScriptBridge").eval(expr)
+
+
+## Simple instructions sheet for browsers that cannot show a native install prompt (iOS Safari).
+func _build_install_info() -> void:
+	install_layer = Control.new()
+	install_layer.anchor_right = 1.0
+	install_layer.anchor_bottom = 1.0
+	install_layer.mouse_filter = Control.MOUSE_FILTER_STOP
+	install_layer.visible = false
+	add_child(install_layer)
+
+	var dim := ColorRect.new()
+	dim.color = Color(0.02, 0.08, 0.10, 0.86)
+	dim.anchor_right = 1.0
+	dim.anchor_bottom = 1.0
+	dim.mouse_filter = Control.MOUSE_FILTER_STOP
+	install_layer.add_child(dim)
+
+	var center := CenterContainer.new()
+	center.anchor_right = 1.0
+	center.anchor_bottom = 1.0
+	install_layer.add_child(center)
+
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", _menu_panel_sb())
+	panel.custom_minimum_size = Vector2(500, 0)
+	center.add_child(panel)
+
+	var vb := VBoxContainer.new()
+	vb.add_theme_constant_override("separation", 12)
+	panel.add_child(vb)
+
+	var title := Label.new()
+	title.text = "INSTALL"
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_menu_title(title)
+	vb.add_child(title)
+
+	var sub := Label.new()
+	sub.text = "Play fullscreen from your home screen."
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	sub.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_style_menu_text(sub, COL_TEXT)
+	vb.add_child(sub)
+
+	for step in ["1   Tap Share", "2   Add to Home Screen", "3   Tap Add"]:
+		var l := Label.new()
+		l.text = step
+		l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_style_menu_text(l, COL_TEXT_DIM)
+		vb.add_child(l)
+
+	var sp := Control.new()
+	sp.custom_minimum_size = Vector2(0, 6)
+	vb.add_child(sp)
+
+	var ok_btn := Button.new()
+	ok_btn.text = "GOT IT"
+	_style_menu_button(ok_btn, true)
+	ok_btn.pressed.connect(_close_install_info)
+	vb.add_child(ok_btn)
+
+
+## Show / hide the main-menu INSTALL button depending on browser installability & standalone mode.
+func _update_install_button() -> void:
+	if install_btn == null:
+		return
+	if not OS.has_feature("web"):
+		install_btn.visible = false
+		return
+	var standalone: bool = bool(_js_eval("!!(window.nwIsStandalone && window.nwIsStandalone())"))
+	var can_native: bool = bool(_js_eval("!!(window.nwCanInstall && window.nwCanInstall())"))
+	var is_ios: bool = bool(_js_eval("!!(window.nwIsIOS && window.nwIsIOS())"))
+	var show: bool = (not standalone) and (can_native or is_ios)
+	install_btn.visible = show
+	if show:
+		install_btn.text = "INSTALL" if can_native else "ADD TO HOME"
+
+
+func _on_install_pressed() -> void:
+	_sfx("click", -6)
+	if OS.has_feature("web"):
+		var can_native: bool = bool(_js_eval("!!(window.nwCanInstall && window.nwCanInstall())"))
+		if can_native:
+			# opens the browser's native "Install app" dialog (allowed inside this tap)
+			_js_eval("(window.nwInstall && window.nwInstall()) ? 'ok' : 'none'")
+			_update_install_button()
+			return
+	_open_install_info()
+
+
+func _open_install_info() -> void:
+	_sfx("open", -8)
+	install_layer.visible = true
+
+
+func _close_install_info() -> void:
+	_sfx("back", -8)
+	install_layer.visible = false
+
+
 func _on_card_done(index: int) -> void:
 	_sfx("pop", -7.0 + float(index) * 0.8, 1.0 + 0.07 * float(index))
 
@@ -963,6 +1090,7 @@ func _on_palette_pick(kind: String) -> void:
 # ------------------------------------------------------------------ level flow / menus
 
 func _refresh_menu() -> void:
+	_update_install_button()
 	if _saved_level > 1:
 		continue_btn.text = "CONTINUE · LV %d" % _saved_level
 	else:
@@ -982,6 +1110,7 @@ func show_main_menu() -> void:
 	ingame_layer.visible = false
 	complete_layer.visible = false
 	settings_layer.visible = false
+	install_layer.visible = false
 	_close_palette()
 	Sim.paused = true
 	if view != null:
@@ -1006,6 +1135,7 @@ func _resume_session_level() -> void:
 	ingame_layer.visible = false
 	complete_layer.visible = false
 	settings_layer.visible = false
+	install_layer.visible = false
 	_close_palette()
 	_music_mode = "game"
 	_ensure_music()
@@ -1036,6 +1166,7 @@ func start_level(n: int) -> void:
 	ingame_layer.visible = false
 	complete_layer.visible = false
 	settings_layer.visible = false
+	install_layer.visible = false
 	_close_palette()
 	if view != null:
 		view.set_process(true)

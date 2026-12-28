@@ -282,6 +282,28 @@ Publish a new build with the local script:
 Only `index.pck` changes on most updates, so the 31 MB `index.wasm` is committed once and git
 deduplicates it. Pages settings: deploy from branch `gh-pages`, folder `/`.
 
+**Install as an app (PWA)**: the site is a full Progressive Web App — `web/manifest.webmanifest`
+(name/short name `Numberworks`, `display: standalone`, `display_override: fullscreen`, portrait,
+theme `#0b242c`, 192/512/maskable icons), a custom app icon (`web/icon-*.png`,
+`apple-touch-icon.png`, `favicon.png`, generated from the teal `4` crate icon), and `web/sw.js`
+(offline shell cache; `publish.ps1` stamps a fresh cache version per publish, network-first for
+`index.html`/`index.pck` so updates show up immediately). `html/head_include` in
+`export_presets.cfg` injects the manifest link, iOS standalone meta tags
+(`apple-mobile-web-app-capable`, `apple-mobile-web-app-status-bar-style=black`, title) and a
+small `beforeinstallprompt` bridge.
+
+- **Android Chrome / desktop Chrome / Edge**: the main menu shows an **INSTALL** button once the
+  browser reports the app is installable; tapping it opens the native install dialog. Installed
+  app gets the Numberworks icon on the home screen / app list and runs standalone (fullscreen,
+  no browser bars).
+- **iPhone / iPad Safari**: Apple doesn't allow sites to trigger the install dialog, so the main
+  menu shows **ADD TO HOME** instead; tapping it opens a 3-step sheet: `1 Tap Share`,
+  `2 Add to Home Screen`, `3 Tap Add`. The game then launches from the home-screen icon in
+  fullscreen standalone mode (portrait, black status bar).
+- The install button hides automatically when already running standalone or when the browser
+  can't install (Firefox desktop, plain LAN http, desktop app). The service worker only
+  registers on HTTPS / localhost (GitHub Pages is HTTPS).
+
 The same `build/web/` folder can also be served locally (`python -m http.server`) or dropped on
 Netlify / itch.io / Cloudflare Pages. Nothing else is required (single-threaded → no COOP/COEP
 headers, GDScript only, Compatibility renderer).
@@ -303,6 +325,9 @@ export_presets.cfg          Web preset (single-threaded)
 assets/audio/               music_menu.ogg + music_game.ogg (Juhani Junkala, CC0) + music_complete.ogg (original), 17 CC0 SFX, licenses/, CREDITS.md
 tools/audio/                compose_soundtrack.py — deterministic synth/composer/mastering script for the 3 music loops
 assets/fonts/               LilitaOne-Regular.ttf (SIL OFL) + LilitaOne-OFL.txt
+assets/icon.png             app icon source (also exported to web icons)
+web/                        PWA extras copied into build/web: manifest, sw.js, icons, head_include.html, .gdignore
+publish.ps1                 export web build + push it to the gh-pages branch (GitHub Pages)
 src/
   main.tscn / main.gd       UI controller: main menu, top bar, floor view host, toolbar, hint line,
                             palette sheet, in-game menu, LEVEL COMPLETE flow, demo/shot hooks
