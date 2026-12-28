@@ -1,0 +1,7 @@
+# Godot 4 import cache / editor metadata
+.godot/
+
+# Exported builds and local artifacts
+build/
+*.tmp
+*.log
