@@ -105,6 +105,7 @@ html, body { background-color: #0b242c !important; overscroll-behavior: none; }
 #status { background-color: #0b242c !important; }
 </style>
 <script>
+window.nwBuild = "20261229-001531";
 /* ---------- persistent diagnostic log (localStorage ring buffer, survives reloads/crashes) ---------- */
 (function () {
   var KEY = "nw_log_v1";
@@ -138,25 +139,40 @@ html, body { background-color: #0b242c !important; overscroll-behavior: none; }
     return buf.map(function (e) { return e[0] + " [" + e[1] + "] " + e[2]; }).join("\n");
   };
   window.nwClearLog = function () { buf = []; push("sys", "log cleared"); save(true); };
-  window.nwCopyLog = function () {
-    var text = window.nwGetLog();
-    try {
-      if (navigator.clipboard && navigator.clipboard.writeText) {
-        navigator.clipboard.writeText(text);
-        return "clipboard";
-      }
-    } catch (e) {}
+  window.nwCopyLogFallback = function (text) {
     try {
       var ta = document.createElement("textarea");
       ta.value = text;
+      ta.setAttribute("readonly", "");
       ta.style.position = "fixed";
       ta.style.left = "-9999px";
+      ta.style.top = "0";
       document.body.appendChild(ta);
       ta.focus(); ta.select();
+      ta.setSelectionRange(0, text.length);
       var ok = document.execCommand("copy");
       document.body.removeChild(ta);
-      return ok ? "exec" : "failed";
-    } catch (e) { return "failed"; }
+      if (window.nwLog) { window.nwLog("sys", "copy fallback execCommand=" + ok); }
+      return ok;
+    } catch (e) {
+      if (window.nwLog) { window.nwLog("sys", "copy fallback failed: " + e); }
+      return false;
+    }
+  };
+window.nwCopyLog = function () {
+    var text = window.nwGetLog();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(function () {
+          if (window.nwLog) { window.nwLog("sys", "log copied to clipboard"); }
+        }).catch(function (e) {
+          if (window.nwLog) { window.nwLog("sys", "clipboard.writeText rejected: " + e + " -> fallback"); }
+          window.nwCopyLogFallback(text);
+        });
+        return "clipboard";
+      }
+    } catch (e) {}
+    return window.nwCopyLogFallback(text) ? "exec" : "failed";
   };
 
   // was the previous session closed cleanly (pagehide) or did the page/webview die abruptly?
@@ -177,7 +193,7 @@ html, body { background-color: #0b242c !important; overscroll-behavior: none; }
   var memTxt = "n/a";
   try { if (window.performance && performance.memory) { memTxt = Math.round(performance.memory.usedJSHeapSize / 1048576) + "MB"; } } catch (e) {}
   push("boot", "=== page boot session=" + session + " ===");
-  push("boot", "url=" + location.href + " standalone=" + isStandalone + " dpr=" + window.devicePixelRatio + " screen=" + screen.width + "x" + screen.height + " window=" + window.innerWidth + "x" + window.innerHeight + " jsMem=" + memTxt);
+  push("boot", "build=" + window.nwBuild + " url=" + location.href + " standalone=" + isStandalone + " dpr=" + window.devicePixelRatio + " screen=" + screen.width + "x" + screen.height + " window=" + window.innerWidth + "x" + window.innerHeight + " jsMem=" + memTxt);
   push("boot", "ua=" + navigator.userAgent);
   if (prevTail && !prevClean) {
     push("boot", "WARNING previous session ended WITHOUT pagehide (crash / OS kill / force reload?) last entry: " + prevTail[0] + " [" + prevTail[1] + "] " + prevTail[2]);
@@ -271,7 +287,7 @@ if ('serviceWorker' in navigator) {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":3008900,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":3008964,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
