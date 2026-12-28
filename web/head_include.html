@@ -238,6 +238,21 @@ window.nwIsStandalone = function () {
   return (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) || window.navigator.standalone === true;
 };
 window.nwIsIOS = function () { return /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1); };
+/* memory probe: wasm linear heap (works on iOS Safari, where performance.memory doesn't exist) + JS heap if available */
+window.nwMem = function () {
+  var out = "wasm=n/a";
+  try {
+    if (typeof engine !== "undefined" && engine && engine.rtenv && engine.rtenv.HEAPU8) {
+      out = "wasm=" + (engine.rtenv.HEAPU8.length / 1048576).toFixed(1) + "MB";
+    }
+  } catch (e) {}
+  try {
+    if (window.performance && performance.memory) {
+      out += " js=" + (performance.memory.usedJSHeapSize / 1048576).toFixed(1) + "MB";
+    }
+  } catch (e) {}
+  return out;
+};
 window.nwInstall = function () {
   if (!window.__nwInstall.prompt) return 'unavailable';
   var p = window.__nwInstall.prompt;

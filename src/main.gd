@@ -820,8 +820,15 @@ func _screen_name() -> String:
 
 func _status_line() -> String:
 	var d: int = -1
+	var nitems: int = 0
+	var nmach: int = 0
 	if Sim.root != null and Sim.path.size() > 0:
-		d = Sim.active_floor().depth
+		var f: FactoryFloor = Sim.active_floor()
+		d = f.depth
+		nmach = f.machines.size()
+		for c in f.cells:
+			if c.item != null:
+				nitems += 1
 	var nparts: int = 0
 	var vcell: float = 0.0
 	if view != null:
@@ -831,8 +838,15 @@ func _status_line() -> String:
 		var vc = view.get("cell_px")
 		if vc != null:
 			vcell = float(vc)
-	var jsmem: String = str(_js_eval("(window.performance && performance.memory) ? (Math.round(performance.memory.usedJSHeapSize / 1048576) + 'MB') : 'n/a'"))
-	return "hb screen=%s level=%d depth=%d path=%d tick=%d win=%s speed=%d fps=%d parts=%d static=%.1fMB js=%s cell=%.1f" % [_screen_name(), Sim.level, d, Sim.path.size(), Sim.tick_count, str(Sim.win), Sim.speed, Engine.get_frames_per_second(), nparts, float(OS.get_static_memory_usage()) / 1048576.0, jsmem, vcell]
+	var mem: String = str(_js_eval("(window.nwMem && window.nwMem()) || 'wasm=n/a'"))
+	var nodes: int = int(Performance.get_monitor(Performance.OBJECT_NODE_COUNT))
+	var orphans: int = int(Performance.get_monitor(Performance.OBJECT_ORPHAN_NODE_COUNT))
+	var objs: int = int(Performance.get_monitor(Performance.OBJECT_COUNT))
+	var res_count: int = int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))
+	var draws: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	var prims: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
+	var texmem: float = Performance.get_monitor(Performance.RENDER_TEXTURE_MEM_USED) / 1048576.0
+	return "hb screen=%s level=%d depth=%d path=%d tick=%d win=%s speed=%d fps=%d parts=%d cell=%.1f items=%d mach=%d | %s nodes=%d orphan=%d objs=%d res=%d draws=%d prims=%d texmem=%.1fMB" % [_screen_name(), Sim.level, d, Sim.path.size(), Sim.tick_count, str(Sim.win), Sim.speed, Engine.get_frames_per_second(), nparts, vcell, nitems, nmach, mem, nodes, orphans, objs, res_count, draws, prims, texmem]
 
 
 func _on_copy_log_pressed() -> void:
@@ -1154,6 +1168,7 @@ func _update_toolbar_highlight() -> void:
 
 
 func _on_tool_pressed(id: String) -> void:
+	_log("tool %s" % id)
 	if id == "machine":
 		_open_palette()
 	else:
@@ -1163,6 +1178,7 @@ func _on_tool_pressed(id: String) -> void:
 
 func _open_palette() -> void:
 	_sfx("open", -8)
+	_log("open_palette depth=%d" % Sim.active_floor().depth)
 	palette_layer.visible = true
 
 
@@ -1177,6 +1193,7 @@ func _on_palette_cancel() -> void:
 
 func _on_palette_pick(kind: String) -> void:
 	_sfx("click", -7)
+	_log("palette_pick %s" % kind)
 	_close_palette()
 	_set_tool("machine:" + kind)
 
@@ -1367,6 +1384,7 @@ func handle_tap(c: Vector2i) -> void:
 	if tool == "erase":
 		var em: MachineData = _machine_erased_at(f, c)
 		if Sim.erase(c):
+			_log("erase cell=%d,%d machine=%s" % [c.x, c.y, str(em != null)])
 			if em != null:
 				view.fx_machine_erased(em)
 				_sfx("poof", -1.0, 1.0, 0.05)
@@ -1381,6 +1399,7 @@ func handle_tap(c: Vector2i) -> void:
 		return
 	if tool == "d1":
 		if Sim.place_dup(c):
+			_log("place d1 cell=%d,%d" % [c.x, c.y])
 			view.fx_puff_cell(c, Color("#ffb38a"))
 			_sfx("pop", -7.0, 1.0, 0.08)
 		else:
@@ -1393,6 +1412,7 @@ func handle_tap(c: Vector2i) -> void:
 			_flash("operators live inside machines — tap a machine to go inside")
 			_sfx("error", -9)
 		elif Sim.place_op(c, sym):
+			_log("place op %s cell=%d,%d" % [sym, c.x, c.y])
 			view.fx_puff_cell(c, Color("#ffe07a"))
 			_sfx("pop", -7.0, 1.0, 0.08)
 		else:
@@ -1402,6 +1422,7 @@ func handle_tap(c: Vector2i) -> void:
 	if tool.begins_with("machine:"):
 		var kind := tool.substr(8)
 		if Sim.place_machine(c, kind):
+			_log("place machine %s cell=%d,%d total=%d" % [kind, c.x, c.y, f.machines.size()])
 			var fm: MachineData = f.machines.back()
 			view.fx_machine_placed(fm)
 			_sfx("machine_place", -3.0, 1.0, 0.04)
@@ -1453,6 +1474,7 @@ func handle_belt_tap(c: Vector2i) -> void:
 
 func handle_path(pth: Array) -> void:
 	if Sim.lay_path(pth):
+		_log("belt_path n=%d from=%d,%d depth=%d" % [pth.size(), pth[0].x, pth[0].y, Sim.active_floor().depth])
 		view.fx_belt_laid(pth)
 		_sfx("belt", -9.0, 1.0, 0.12)
 	else:
@@ -1478,6 +1500,7 @@ func handle_machine_drop(m: MachineData, new_tl: Vector2i) -> bool:
 			var pc := f.cell(p)
 			if pc.machine != m and pc.type == GridCell.T.BELT:
 				wiped.append(p)
+	_log("move_machine %s %d,%d -> %d,%d" % [m.kind, old_tl.x, old_tl.y, new_tl.x, new_tl.y])
 	Sim.move_machine(m, new_tl)
 	view.fx_machine_dropped(m, old_tl, wiped)
 	_sfx("machine_drop", -3.0, 1.0, 0.05)
@@ -1496,6 +1519,7 @@ func _on_speed_pressed() -> void:
 	var speeds := [1, 2, 4]
 	var i := speeds.find(Sim.speed)
 	Sim.speed = speeds[(i + 1) % speeds.size()]
+	_log("speed %d" % Sim.speed)
 	speed_btn.text = "%d×" % Sim.speed
 
 
