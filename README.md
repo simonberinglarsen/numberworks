@@ -17,6 +17,11 @@ confetti and waits for **OK**.
 
 ## Run it
 
+**Play online (phone friendly):** https://simonberinglarsen.github.io/numberworks/ — hosted on
+GitHub Pages from the `gh-pages` branch (see “Published build” below).
+
+Or run it locally:
+
 ```
 godot --path C:\code\mathgame
 ```
@@ -257,13 +262,32 @@ python -m http.server 8000 --directory C:\code\mathgame\build\web
 # phone browser: http://<your-pc-ip>:8000
 ```
 
-or upload the contents of `build/web/` to **Netlify Drop / itch.io / Cloudflare Pages**
-(HTTPS) and open the link in iPhone Safari. Nothing else is required (no threads, no
-audio autoplay, GDScript only, Compatibility renderer).
+### Published build (GitHub Pages)
 
-Note: `build/web/index.wasm` is ~31 MB (Godot runtime), `index.pck` is small (~3.5 MB including
-the three original music loops + SFX) — served compressed (Netlify/itch.io/Cloudflare do this
-automatically) first load is fine on Wi-Fi/4G. The game requests the menu theme as soon as the
+Live at **https://simonberinglarsen.github.io/numberworks/** — served from the repo's orphan
+**`gh-pages`** branch (contains only the exported `build/web` files + `.nojekyll`; the main
+branch stays source-only).
+
+Publish a new build with the local script:
+
+```
+.\publish.ps1
+.\publish.ps1 -Message "Tweak level 42"      # optional commit message
+.\publish.ps1 -Godot "C:\path\to\godot_console.exe"
+```
+
+`publish.ps1` exports the Web preset, syncs `build/web` into a temp checkout of `gh-pages`
+(`%TEMP%\numberworks-gh-pages`), commits and pushes; GitHub Pages rebuilds in ~30–60 s
+(progress: `gh api repos/simonberinglarsen/numberworks/pages/builds/latest --jq .status`).
+Only `index.pck` changes on most updates, so the 31 MB `index.wasm` is committed once and git
+deduplicates it. Pages settings: deploy from branch `gh-pages`, folder `/`.
+
+The same `build/web/` folder can also be served locally (`python -m http.server`) or dropped on
+Netlify / itch.io / Cloudflare Pages. Nothing else is required (single-threaded → no COOP/COEP
+headers, GDScript only, Compatibility renderer).
+
+Note: `build/web/index.wasm` is ~31 MB (Godot runtime), `index.pck` is ~3 MB (code + CC0 SFX +
+music loops) — first load takes a few seconds on Wi-Fi/4G, then the browser caches it. The game requests the menu theme as soon as the
 main menu appears; if the browser blocks that first `play()`, the first tap/click/key retries it
 (and desktop starts immediately). `--mute-audio` / headless runs stay error-free.
 UI text sticks to ASCII / Latin-1 glyphs (`· × ÷`) because symbols like `→` or `−` are missing
