@@ -13,9 +13,131 @@ html, body { background-color: #0b242c !important; overscroll-behavior: none; }
 #status { background-color: #0b242c !important; }
 </style>
 <script>
+/* ---------- persistent diagnostic log (localStorage ring buffer, survives reloads/crashes) ---------- */
+(function () {
+  var KEY = "nw_log_v1";
+  var MAX = 600;
+  var buf = [];
+  try { var raw = localStorage.getItem(KEY); if (raw) buf = JSON.parse(raw) || []; } catch (e) { buf = []; }
+  if (!Array.isArray(buf)) buf = [];
+  var session = Date.now().toString(36);
+  var lastFlush = 0;
+  function pad(n, w) { n = String(n); while (n.length < w) { n = "0" + n; } return n; }
+  function stamp() {
+    var d = new Date();
+    return pad(d.getHours(), 2) + ":" + pad(d.getMinutes(), 2) + ":" + pad(d.getSeconds(), 2) + "." + pad(d.getMilliseconds(), 3);
+  }
+  function save(force) {
+    var now = Date.now();
+    if (!force && now - lastFlush < 300) { return; }
+    lastFlush = now;
+    try { localStorage.setItem(KEY, JSON.stringify(buf)); } catch (e) {}
+  }
+  function push(src, msg) {
+    msg = String(msg);
+    if (msg.length > 600) { msg = msg.slice(0, 600) + "..."; }
+    buf.push([stamp(), src, msg]);
+    while (buf.length > MAX) { buf.shift(); }
+    save(false);
+  }
+  window.__nwLogPush = push;
+  window.nwLog = function (src, msg) { push(src, msg); save(true); };
+  window.nwGetLog = function () {
+    return buf.map(function (e) { return e[0] + " [" + e[1] + "] " + e[2]; }).join("\n");
+  };
+  window.nwClearLog = function () { buf = []; push("sys", "log cleared"); save(true); };
+  window.nwCopyLog = function () {
+    var text = window.nwGetLog();
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text);
+        return "clipboard";
+      }
+    } catch (e) {}
+    try {
+      var ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.left = "-9999px";
+      document.body.appendChild(ta);
+      ta.focus(); ta.select();
+      var ok = document.execCommand("copy");
+      document.body.removeChild(ta);
+      return ok ? "exec" : "failed";
+    } catch (e) { return "failed"; }
+  };
+
+  // was the previous session closed cleanly (pagehide) or did the page/webview die abruptly?
+  var prevTail = buf.length ? buf[buf.length - 1] : null;
+  var prevClean = true;
+  if (prevTail) {
+    prevClean = false;
+    for (var i = buf.length - 1; i >= 0; i--) {
+      if (buf[i][1] === "life") {
+        prevClean = buf[i][2].indexOf("pagehide") === 0 || buf[i][2].indexOf("clean") === 0;
+        break;
+      }
+      if (buf[i][1] === "boot") { break; }
+    }
+  }
+  var isStandalone = false;
+  try { isStandalone = (window.matchMedia && window.matchMedia("(display-mode: standalone)").matches) || window.navigator.standalone === true; } catch (e) {}
+  var memTxt = "n/a";
+  try { if (window.performance && performance.memory) { memTxt = Math.round(performance.memory.usedJSHeapSize / 1048576) + "MB"; } } catch (e) {}
+  push("boot", "=== page boot session=" + session + " ===");
+  push("boot", "url=" + location.href + " standalone=" + isStandalone + " dpr=" + window.devicePixelRatio + " screen=" + screen.width + "x" + screen.height + " window=" + window.innerWidth + "x" + window.innerHeight + " jsMem=" + memTxt);
+  push("boot", "ua=" + navigator.userAgent);
+  if (prevTail && !prevClean) {
+    push("boot", "WARNING previous session ended WITHOUT pagehide (crash / OS kill / force reload?) last entry: " + prevTail[0] + " [" + prevTail[1] + "] " + prevTail[2]);
+  }
+  save(true);
+
+  document.addEventListener("visibilitychange", function () { push("life", "visibility=" + document.visibilityState); save(true); });
+  window.addEventListener("pagehide", function (e) { push("life", "pagehide persisted=" + (e && e.persisted)); save(true); });
+  window.addEventListener("pageshow", function (e) { push("life", "pageshow persisted=" + (e && e.persisted)); save(true); });
+  window.addEventListener("beforeunload", function () { push("life", "beforeunload"); save(true); });
+  window.addEventListener("freeze", function () { push("life", "freeze"); save(true); });
+  window.addEventListener("resume", function () { push("life", "resume"); save(true); });
+  window.addEventListener("error", function (e) {
+    push("jserr", (e.message || "error") + " @ " + (e.filename || "?") + ":" + (e.lineno || 0) + ":" + (e.colno || 0) + (e.error && e.error.stack ? " | " + String(e.error.stack).slice(0, 260) : ""));
+    save(true);
+  });
+  window.addEventListener("unhandledrejection", function (e) {
+    var r = e.reason;
+    push("jserr", "unhandledrejection: " + (r && r.message ? r.message : String(r)));
+    save(true);
+  });
+  ["webglcontextlost", "webglcontextrestored"].forEach(function (n) {
+    document.addEventListener(n, function (e) {
+      push("gl", n + " target=" + (e && e.target && e.target.id ? e.target.id : "?"));
+      save(true);
+    }, true);
+  });
+  ["log", "warn", "error"].forEach(function (lvl) {
+    var orig = console[lvl] ? console[lvl].bind(console) : function () {};
+    console[lvl] = function () {
+      try {
+        var parts = [];
+        for (var i = 0; i < arguments.length; i++) { parts.push(String(arguments[i])); }
+        var txt = parts.join(" ");
+        if (txt && txt.indexOf("GL Driver Message") === -1) { push("console." + lvl, txt); save(false); }
+      } catch (e) {}
+      orig.apply(null, arguments);
+    };
+  });
+})();
+
+/* ---------- PWA install bridge ---------- */
 window.__nwInstall = { prompt: null };
-window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); window.__nwInstall.prompt = e; });
-window.addEventListener('appinstalled', function () { window.__nwInstall.prompt = null; });
+window.addEventListener('beforeinstallprompt', function (e) {
+  e.preventDefault();
+  window.__nwInstall.prompt = e;
+  if (window.nwLog) { window.nwLog("pwa", "beforeinstallprompt fired"); }
+});
+window.addEventListener('appinstalled', function () {
+  window.__nwInstall.prompt = null;
+  if (window.nwLog) { window.nwLog("pwa", "appinstalled"); }
+});
 window.nwCanInstall = function () { return !!window.__nwInstall.prompt; };
 window.nwIsStandalone = function () {
   return (window.matchMedia && (window.matchMedia('(display-mode: standalone)').matches || window.matchMedia('(display-mode: fullscreen)').matches)) || window.navigator.standalone === true;
@@ -25,11 +147,17 @@ window.nwInstall = function () {
   if (!window.__nwInstall.prompt) return 'unavailable';
   var p = window.__nwInstall.prompt;
   window.__nwInstall.prompt = null;
-  p.prompt();
-  if (p.userChoice) { p.userChoice.then(function () {}); }
+  try { p.prompt(); } catch (e) { if (window.nwLog) { window.nwLog("pwa", "prompt() failed: " + e); } return 'error'; }
+  if (p.userChoice) { p.userChoice.then(function (c) { if (window.nwLog) { window.nwLog("pwa", "install choice=" + (c && c.outcome)); } }); }
   return 'prompted';
 };
 if ('serviceWorker' in navigator) {
-  window.addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').then(function (reg) {
+      if (window.nwLog) { window.nwLog("pwa", "service worker registered scope=" + reg.scope); }
+    }).catch(function (e) {
+      if (window.nwLog) { window.nwLog("pwa", "service worker register failed: " + e); }
+    });
+  });
 }
 </script>

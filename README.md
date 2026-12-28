@@ -308,6 +308,30 @@ small `beforeinstallprompt` bridge.
   can't install (Firefox desktop, plain LAN http, desktop app). The service worker only
   registers on HTTPS / localhost (GitHub Pages is HTTPS).
 
+### On-device diagnostics log (troubleshooting crashes/restarts)
+
+The web build keeps a persistent ring-buffer log in `localStorage` (`nw_log_v1`, last 600
+lines), written by both the page (`web/head_include.html`) and the game (`main.gd` `_log`):
+
+- **Boot**: session id, URL, standalone mode, DPR, screen/window size, JS heap, full user agent;
+  if the previous session ended **without** a `pagehide` event (crash / OS kill / force reload)
+  the next boot logs `WARNING previous session ended WITHOUT pagehide ... last entry: ...`.
+- **Lifecycle**: `visibilitychange`, `pagehide`, `pageshow`, `beforeunload`, `freeze`, `resume`.
+- **Errors**: JS `error` / `unhandledrejection` (message, file, line, stack), captured
+  `webglcontextlost` / `webglcontextrestored`, console output mirrored into the log (Godot
+  engine banner incl. WebGL renderer line, warnings/errors), service-worker + install prompt
+  events.
+- **Game**: boot info (engine, view/window size, memory), `floor_changed` (breadcrumb), level
+  start/resume/complete/win, menu/settings/install clicks, `flash:` messages (errors/goals).
+- **Heartbeat every 3 s**: screen, level, depth, path size, tick count, win flag, speed, FPS,
+  live particle count, static memory, JS heap (`performance.memory` on Chromium) and cell size.
+
+**How to get the log from the phone**: open **SETTINGS** → tap **COPY LOG** (web-only button);
+it copies the whole log to the clipboard and shows `COPIED!` — paste it into the chat. In a
+desktop browser console you can also run `nwGetLog()` / `nwClearLog()`. The log survives the
+crash/reload, so the boot line right after the restart still contains the previous session's
+final entries.
+
 The same `build/web/` folder can also be served locally (`python -m http.server`) or dropped on
 Netlify / itch.io / Cloudflare Pages. Nothing else is required (single-threaded → no COOP/COEP
 headers, GDScript only, Compatibility renderer).

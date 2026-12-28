@@ -108,6 +108,9 @@ var install_btn: Button = null
 var install_layer: Control = null
 var _install_poll: float = 0.0
 var _install_nudge_shown: bool = false
+var _copy_log_btn: Button = null
+var _copy_log_reset_at: int = 0
+var _log_heartbeat: float = 3.0
 var set_music_toggle: Button = null
 var set_sfx_toggle: Button = null
 var set_music_slider = null
@@ -158,6 +161,7 @@ func _ready() -> void:
 		Sim.save_enabled = false        # dev/test runs never touch the player's save file
 	_saved_level = clampi(Sim.load_progress(), 1, Levels.TOTAL)
 	_load_settings()
+	_log("game boot level=%d saved=%d web=%s engine=%s view=%s window=%s static_mem=%.1fMB" % [Sim.level, _saved_level, str(OS.has_feature("web")), str(Engine.get_version_info().get("string", "")), str(get_viewport().get_visible_rect().size), str(DisplayServer.window_get_size()), float(OS.get_static_memory_usage()) / 1048576.0])
 
 	if _demo_mode:
 		start_level(Levels.TOTAL)       # demo factory needs all tools + the 4 classic buckets
@@ -199,6 +203,16 @@ func _process(delta: float) -> void:
 			if install_btn.visible and install_btn.text == "ADD TO HOME" and not _install_nudge_shown:
 				_install_nudge_shown = true
 				_open_install_info()
+	# web diagnostics: heartbeat line (state, fps, particles, memory) every 3 s + COPY LOG feedback
+	if OS.has_feature("web"):
+		_log_heartbeat -= delta
+		if _log_heartbeat <= 0.0:
+			_log_heartbeat = 3.0
+			_log(_status_line())
+	if _copy_log_reset_at > 0 and Time.get_ticks_msec() > _copy_log_reset_at:
+		_copy_log_reset_at = 0
+		if _copy_log_btn != null:
+			_copy_log_btn.text = "COPY LOG"
 
 
 # ------------------------------------------------------------------ UI construction
@@ -685,6 +699,14 @@ func _build_settings() -> void:
 	gap2.custom_minimum_size = Vector2(0, 6)
 	vb.add_child(gap2)
 
+	# diagnostic log access (web only): copies the on-device log to the clipboard
+	_copy_log_btn = Button.new()
+	_copy_log_btn.text = "COPY LOG"
+	_style_menu_button(_copy_log_btn, false)
+	_copy_log_btn.visible = OS.has_feature("web")
+	_copy_log_btn.pressed.connect(_on_copy_log_pressed)
+	vb.add_child(_copy_log_btn)
+
 	var back := Button.new()
 	back.text = "BACK"
 	_style_menu_button(back, false)
@@ -710,6 +732,7 @@ func _refresh_settings_ui(update_sliders: bool = true) -> void:
 
 func _open_settings() -> void:
 	_sfx("open", -8)
+	_log("open_settings from=%s" % ("menu" if menu_layer.visible else "game"))
 	_refresh_settings_ui()
 	settings_layer.visible = true
 
@@ -719,6 +742,7 @@ func _close_settings() -> void:
 		_save_settings()
 	settings_layer.visible = false
 	_sfx("back", -8)
+	_log("close_settings")
 
 
 func _on_music_toggle() -> void:
@@ -757,6 +781,58 @@ func _on_sfx_vol_changed(v: float) -> void:
 	if now - _last_vol_sfx_ms > 110:
 		_last_vol_sfx_ms = now
 		_sfx("click", -5)
+
+
+# ------------------------------------------------------------------ diagnostics log (web only)
+
+## Append a line to the on-device diagnostic log (localStorage ring buffer, survives crashes).
+func _log(msg: String) -> void:
+	if not OS.has_feature("web"):
+		return
+	_js_eval("window.nwLog && (window.nwLog('game', %s), 1)" % JSON.stringify(msg))
+
+
+func _screen_name() -> String:
+	var s: String = "game"
+	if menu_layer.visible:
+		s = "menu"
+	elif complete_layer.visible:
+		s = "complete"
+	if ingame_layer.visible:
+		s += "+paused"
+	if settings_layer.visible:
+		s += "+settings"
+	if install_layer.visible:
+		s += "+install"
+	return s
+
+
+func _status_line() -> String:
+	var d: int = -1
+	if Sim.root != null and Sim.path.size() > 0:
+		d = Sim.active_floor().depth
+	var nparts: int = 0
+	var vcell: float = 0.0
+	if view != null:
+		var pp = view.get("_parts")
+		if pp != null:
+			nparts = pp.size()
+		var vc = view.get("cell_px")
+		if vc != null:
+			vcell = float(vc)
+	var jsmem: String = str(_js_eval("(window.performance && performance.memory) ? (Math.round(performance.memory.usedJSHeapSize / 1048576) + 'MB') : 'n/a'"))
+	return "hb screen=%s level=%d depth=%d path=%d tick=%d win=%s speed=%d fps=%d parts=%d static=%.1fMB js=%s cell=%.1f" % [_screen_name(), Sim.level, d, Sim.path.size(), Sim.tick_count, str(Sim.win), Sim.speed, Engine.get_frames_per_second(), nparts, float(OS.get_static_memory_usage()) / 1048576.0, jsmem, vcell]
+
+
+func _on_copy_log_pressed() -> void:
+	_sfx("click", -6)
+	if not OS.has_feature("web"):
+		return
+	var res: String = str(_js_eval("window.nwCopyLog ? window.nwCopyLog() : 'none'"))
+	_log("copy_log -> " + res)
+	if _copy_log_btn != null:
+		_copy_log_btn.text = "COPIED!" if res != "failed" else "COPY FAILED"
+		_copy_log_reset_at = Time.get_ticks_msec() + 1800
 
 
 # ------------------------------------------------------------------ PWA install (web only)
@@ -850,6 +926,7 @@ func _on_install_pressed() -> void:
 	_sfx("click", -6)
 	if OS.has_feature("web"):
 		var can_native: bool = bool(_js_eval("!!(window.nwCanInstall && window.nwCanInstall())"))
+		_log("install_click can_native=%s ios=%s" % [str(can_native), str(_js_eval("!!(window.nwIsIOS && window.nwIsIOS())"))])
 		if can_native:
 			# opens the browser's native "Install app" dialog (allowed inside this tap)
 			_js_eval("(window.nwInstall && window.nwInstall()) ? 'ok' : 'none'")
@@ -1035,6 +1112,7 @@ func _hint_for_tool() -> String:
 
 
 func _flash(text: String, ms: int = 2800) -> void:
+	_log("flash: " + text)
 	_flash_until = Time.get_ticks_msec() + ms
 	hint_lbl.text = text
 	hint_lbl.add_theme_color_override("font_color", COL_WARN)
@@ -1110,6 +1188,7 @@ func _refresh_menu() -> void:
 
 func show_main_menu() -> void:
 	_win_pending = false
+	_log("show_main_menu level=%d" % Sim.level)
 	_music_mode = "menu"
 	_ensure_music()            # menu theme ON by default as soon as the main menu is shown
 	menu_layer.visible = true
@@ -1136,6 +1215,7 @@ func _on_continue_pressed() -> void:
 
 ## Come back from the main menu to the level that is still in memory — nothing is rebuilt.
 func _resume_session_level() -> void:
+	_log("resume_session level=%d" % Sim.level)
 	_win_pending = false
 	menu_layer.visible = false
 	ingame_layer.visible = false
@@ -1164,6 +1244,7 @@ func _on_restart_game_pressed() -> void:
 
 func start_level(n: int) -> void:
 	n = clampi(n, 1, Levels.TOTAL)
+	_log("start_level level=%d" % n)
 	_music_mode = "game"
 	_ensure_music()
 	_cleared_all = false
@@ -1205,6 +1286,7 @@ func _on_pause_pressed() -> void:
 func _open_ingame_menu() -> void:
 	if complete_layer.visible or menu_layer.visible:
 		return
+	_log("open_ingame_menu level=%d depth=%d" % [Sim.level, Sim.active_floor().depth])
 	_close_palette()
 	_sfx("open", -8)
 	if view != null:
@@ -1236,6 +1318,7 @@ func _on_ingame_main_menu_pressed() -> void:
 
 
 func _show_complete() -> void:
+	_log("show_complete level=%d" % Sim.level)
 	var buckets: Array = []
 	for c in Sim.root.cells:
 		if c.type == GridCell.T.BUCKET:
@@ -1250,6 +1333,7 @@ func _show_complete() -> void:
 
 func _on_complete_confirmed() -> void:
 	_sfx("click", -5)
+	_log("complete_ok level=%d" % Sim.level)
 	if Sim.level >= Levels.TOTAL:
 		# all 100 cleared: back to a fresh menu (PLAY level 1)
 		Sim.save_progress(1)
@@ -1417,10 +1501,12 @@ func _on_floor_changed() -> void:
 	_refresh_title()
 	_rebuild_toolbar()
 	_refresh_hint()
+	_log("floor_changed path=%d depth=%d title=%s" % [Sim.path.size(), Sim.active_floor().depth, _title_text()])
 
 
 func _on_win() -> void:
 	# the last bucket reached its goal: pause the sim, let the confetti pop, then show the overlay
+	_log("WIN level=%d tick=%d" % [Sim.level, Sim.tick_count])
 	_refresh_title()
 	Sim.paused = true
 	_flash("LEVEL COMPLETE!", 5000)
