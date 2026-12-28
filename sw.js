@@ -1,6 +1,6 @@
 // Numberworks service worker (PWA offline shell + installability).
-// 20261229-004611 is replaced with a timestamp by publish.ps1 so every publish gets a fresh cache.
-const VERSION = "nw-20261229-004611";
+// 20261229-005952 is replaced with a timestamp by publish.ps1 so every publish gets a fresh cache.
+const VERSION = "nw-20261229-005952";
 const CACHE = "numberworks-" + VERSION;
 const CORE = [
   "./",
