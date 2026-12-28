@@ -296,10 +296,14 @@ small `beforeinstallprompt` bridge.
   browser reports the app is installable; tapping it opens the native install dialog. Installed
   app gets the Numberworks icon on the home screen / app list and runs standalone (fullscreen,
   no browser bars).
-- **iPhone / iPad Safari**: Apple doesn't allow sites to trigger the install dialog, so the main
-  menu shows **ADD TO HOME** instead; tapping it opens a 3-step sheet: `1 Tap Share`,
-  `2 Add to Home Screen`, `3 Tap Add`. The game then launches from the home-screen icon in
-  fullscreen standalone mode (portrait, black status bar).
+- **iPhone / iPad (Safari *and* Chrome — every iOS browser uses WebKit)**: Apple allows no
+  install prompt / `beforeinstallprompt` on iOS at all, so no popup can be fired. Instead the
+  game shows a 3-step sheet automatically once per session: `1 Tap Share`, `2 Add to Home
+  Screen`, `3 Tap Add`, with a **GOT IT** button; the main menu also keeps an **ADD TO HOME**
+  button that reopens the sheet. In Chrome on iPhone the Share icon is to the right of the
+  address bar (`Share → Add to Home Screen → Add`); on Safari it's the Share icon in the
+  toolbar. Since iOS 16.4 Chrome can add web apps too; the game then launches from the
+  home-screen icon in fullscreen standalone mode (portrait, black status bar).
 - The install button hides automatically when already running standalone or when the browser
   can't install (Firefox desktop, plain LAN http, desktop app). The service worker only
   registers on HTTPS / localhost (GitHub Pages is HTTPS).

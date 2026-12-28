@@ -107,6 +107,7 @@ var ig_settings_btn: Button = null
 var install_btn: Button = null
 var install_layer: Control = null
 var _install_poll: float = 0.0
+var _install_nudge_shown: bool = false
 var set_music_toggle: Button = null
 var set_sfx_toggle: Button = null
 var set_music_slider = null
@@ -193,6 +194,11 @@ func _process(delta: float) -> void:
 		if _install_poll <= 0.0:
 			_install_poll = 0.4
 			_update_install_button()
+			# iPhone/iPad (Safari or Chrome): no install prompt exists on iOS, so show the
+			# "Add to Home Screen" how-to sheet once, like an install popup
+			if install_btn.visible and install_btn.text == "ADD TO HOME" and not _install_nudge_shown:
+				_install_nudge_shown = true
+				_open_install_info()
 
 
 # ------------------------------------------------------------------ UI construction
