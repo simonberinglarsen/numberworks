@@ -109,8 +109,9 @@ var install_layer: Control = null
 var _install_poll: float = 0.0
 var _install_nudge_shown: bool = false
 var _copy_log_btn: Button = null
-var _copy_log_reset_at: int = 0
+var _settings_build_lbl: Label = null
 var _log_heartbeat: float = 3.0
+var _build_tag: String = "dev"
 var set_music_toggle: Button = null
 var set_sfx_toggle: Button = null
 var set_music_slider = null
@@ -161,7 +162,11 @@ func _ready() -> void:
 		Sim.save_enabled = false        # dev/test runs never touch the player's save file
 	_saved_level = clampi(Sim.load_progress(), 1, Levels.TOTAL)
 	_load_settings()
-	_log("game boot level=%d saved=%d web=%s engine=%s view=%s window=%s static_mem=%.1fMB" % [Sim.level, _saved_level, str(OS.has_feature("web")), str(Engine.get_version_info().get("string", "")), str(get_viewport().get_visible_rect().size), str(DisplayServer.window_get_size()), float(OS.get_static_memory_usage()) / 1048576.0])
+	if OS.has_feature("web"):
+		var bt = _js_eval("window.nwBuild || 'dev'")
+		if bt != null and str(bt) != "" and str(bt) != "<null>" and str(bt) != "null":
+			_build_tag = str(bt)
+	_log("game boot build=%s level=%d saved=%d web=%s engine=%s view=%s window=%s static_mem=%.1fMB" % [_build_tag, Sim.level, _saved_level, str(OS.has_feature("web")), str(Engine.get_version_info().get("string", "")), str(get_viewport().get_visible_rect().size), str(DisplayServer.window_get_size()), float(OS.get_static_memory_usage()) / 1048576.0])
 
 	if _demo_mode:
 		start_level(Levels.TOTAL)       # demo factory needs all tools + the 4 classic buckets
@@ -209,10 +214,7 @@ func _process(delta: float) -> void:
 		if _log_heartbeat <= 0.0:
 			_log_heartbeat = 3.0
 			_log(_status_line())
-	if _copy_log_reset_at > 0 and Time.get_ticks_msec() > _copy_log_reset_at:
-		_copy_log_reset_at = 0
-		if _copy_log_btn != null:
-			_copy_log_btn.text = "COPY LOG"
+
 
 
 # ------------------------------------------------------------------ UI construction
@@ -434,7 +436,7 @@ func _build_main_menu() -> void:
 	vb.add_child(install_btn)
 
 	menu_foot_lbl = Label.new()
-	menu_foot_lbl.text = "100 LEVELS"
+	menu_foot_lbl.text = "100 LEVELS  ·  BUILD dev"
 	menu_foot_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_style_menu_text(menu_foot_lbl, COL_TEXT_DIM)
 	vb.add_child(menu_foot_lbl)
@@ -699,9 +701,9 @@ func _build_settings() -> void:
 	gap2.custom_minimum_size = Vector2(0, 6)
 	vb.add_child(gap2)
 
-	# diagnostic log access (web only): copies the on-device log to the clipboard
+	# diagnostic log access (web only): opens the on-device log panel (scrollable text + COPY LOG)
 	_copy_log_btn = Button.new()
-	_copy_log_btn.text = "COPY LOG"
+	_copy_log_btn.text = "VIEW LOG"
 	_style_menu_button(_copy_log_btn, false)
 	_copy_log_btn.visible = OS.has_feature("web")
 	_copy_log_btn.pressed.connect(_on_copy_log_pressed)
@@ -712,6 +714,13 @@ func _build_settings() -> void:
 	_style_menu_button(back, false)
 	back.pressed.connect(_close_settings)
 	vb.add_child(back)
+
+	# which web build is this? (stamped by publish.ps1; "dev" on desktop / local test runs)
+	_settings_build_lbl = Label.new()
+	_settings_build_lbl.text = "BUILD " + _build_tag
+	_settings_build_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_style_menu_text(_settings_build_lbl, COL_TEXT_DIM)
+	vb.add_child(_settings_build_lbl)
 
 
 func _refresh_settings_ui(update_sliders: bool = true) -> void:
@@ -732,8 +741,10 @@ func _refresh_settings_ui(update_sliders: bool = true) -> void:
 
 func _open_settings() -> void:
 	_sfx("open", -8)
-	_log("open_settings from=%s" % ("menu" if menu_layer.visible else "game"))
+	_log("open_settings from=%s build=%s" % [("menu" if menu_layer.visible else "game"), _build_tag])
 	_refresh_settings_ui()
+	if _settings_build_lbl != null:
+		_settings_build_lbl.text = "BUILD " + _build_tag
 	settings_layer.visible = true
 
 
@@ -826,13 +837,12 @@ func _status_line() -> String:
 
 func _on_copy_log_pressed() -> void:
 	_sfx("click", -6)
+	_log("open_log_panel")
 	if not OS.has_feature("web"):
 		return
-	var res: String = str(_js_eval("window.nwCopyLog ? window.nwCopyLog() : 'none'"))
-	_log("copy_log -> " + res)
-	if _copy_log_btn != null:
-		_copy_log_btn.text = "COPIED!" if res != "failed" else "COPY FAILED"
-		_copy_log_reset_at = Time.get_ticks_msec() + 1800
+	# opens an HTML overlay (above the canvas) showing the persistent log with a COPY LOG button;
+	# the copy runs inside a real DOM click so iOS Safari / standalone web apps allow it
+	_js_eval("window.nwShowLogPanel && (window.nwShowLogPanel(), 1)")
 
 
 # ------------------------------------------------------------------ PWA install (web only)
@@ -1180,10 +1190,13 @@ func _refresh_menu() -> void:
 	else:
 		continue_btn.text = "PLAY"
 	restart_btn.disabled = (_saved_level <= 1)
+	menu_foot_lbl.text = _menu_footer_text()
+
+
+func _menu_footer_text() -> String:
 	if _cleared_all:
-		menu_foot_lbl.text = "ALL CLEAR!"
-	else:
-		menu_foot_lbl.text = "100 LEVELS"
+		return "ALL CLEAR!  ·  BUILD " + _build_tag
+	return "100 LEVELS  ·  BUILD " + _build_tag
 
 
 func show_main_menu() -> void:
@@ -1340,7 +1353,7 @@ func _on_complete_confirmed() -> void:
 		_saved_level = 1
 		show_main_menu()
 		_cleared_all = true
-		menu_foot_lbl.text = "ALL CLEAR!"
+		menu_foot_lbl.text = _menu_footer_text()
 	else:
 		start_level(Sim.level + 1)
 

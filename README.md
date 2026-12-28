@@ -326,8 +326,20 @@ lines), written by both the page (`web/head_include.html`) and the game (`main.g
 - **Heartbeat every 3 s**: screen, level, depth, path size, tick count, win flag, speed, FPS,
   live particle count, static memory, JS heap (`performance.memory` on Chromium) and cell size.
 
-**How to get the log from the phone**: open **SETTINGS** → tap **COPY LOG** (web-only button);
-it copies the whole log to the clipboard and shows `COPIED!` — paste it into the chat. In a
+**Which build am I running?** `publish.ps1` stamps each export with a build id
+(`yyyyMMdd-HHmmss`, e.g. `20261229-001531`) that is baked into `index.html` (`window.nwBuild`),
+written to `version.txt`, shown in the **main-menu footer** (`100 LEVELS · BUILD …`), shown in
+**SETTINGS** under the BACK button (`BUILD …`), and recorded as the first `[boot] build=…` log
+line. Reload the page and compare the footer with the latest build id in the chat; if it still
+shows an older id, the browser served a cached copy of `index.html` — reload again (the service
+worker is network-first for `index.html`, so a normal reload gets the new build on the second try
+at worst).
+
+**How to get the log from the phone**: open **SETTINGS** → tap **VIEW LOG** (web-only button).
+An HTML panel opens above the game showing the whole log (scrollable, newest at the bottom, live
+updating) with two big buttons: **COPY LOG** (runs inside the real DOM tap so iOS allows the
+clipboard; shows `COPIED!`, or `COPY FAILED - SELECT TEXT` if the browser refuses — then
+long-press the text to select/copy) and **CLOSE**. Paste the clipboard into the chat. In a
 desktop browser console you can also run `nwGetLog()` / `nwClearLog()`. The log survives the
 crash/reload, so the boot line right after the restart still contains the previous session's
 final entries.

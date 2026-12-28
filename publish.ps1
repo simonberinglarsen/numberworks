@@ -64,6 +64,19 @@ foreach ($name in $pwaFiles) {
     }
 }
 
+# ---- 1c) stamp the build id into index.html (shown in the menu footer + log) and version.txt ----
+$indexPath = Join-Path $web "index.html"
+$indexHtml = [System.IO.File]::ReadAllText($indexPath)
+if ($indexHtml.Contains("__NW_BUILD__")) {
+    $indexHtml = $indexHtml.Replace("__NW_BUILD__", $stamp)
+} else {
+    $indexHtml = $indexHtml.Replace("</head>", "<script>window.nwBuild = `"$stamp`";</script></head>")
+}
+[System.IO.File]::WriteAllText($indexPath, $indexHtml)
+$gh = (& git -C $repo rev-parse --short HEAD 2>$null)
+Set-Content -Path (Join-Path $web "version.txt") -Value "$stamp  main@$gh" -Encoding ASCII
+Write-Host "publish: build id $stamp (main@$gh)" -ForegroundColor Cyan
+
 $pck = Get-Item (Join-Path $web "index.pck")
 Write-Host ("publish: export ok - index.pck {0:N0} KB" -f ($pck.Length / 1KB)) -ForegroundColor Cyan
 
