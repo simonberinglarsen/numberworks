@@ -105,7 +105,25 @@ html, body { background-color: #0b242c !important; overscroll-behavior: none; }
 #status { background-color: #0b242c !important; }
 </style>
 <script>
-window.nwBuild = "20261229-002540";
+/* Cap the WebGL backing resolution on very high-DPR phones (3x -> 2x = 2.25x fewer pixels to
+   fill and less canvas/GPU memory). Keeps long sessions smoother and the phone cooler; the
+   page still renders at 2x device pixels, which is sharp on a 390 pt wide phone screen. */
+(function () {
+  try {
+    var nativeDpr = window.devicePixelRatio || 1;
+    window.nwNativeDpr = nativeDpr;
+    var CAP = 2;
+    if (nativeDpr > CAP) {
+      Object.defineProperty(window, "devicePixelRatio", {
+        get: function () { return CAP; },
+        configurable: true
+      });
+    }
+  } catch (e) {}
+})();
+</script>
+<script>
+window.nwBuild = "20261229-003237";
 /* ---------- persistent diagnostic log (localStorage ring buffer, survives reloads/crashes) ---------- */
 (function () {
   var KEY = "nw_log_v1";
@@ -122,13 +140,13 @@ window.nwBuild = "20261229-002540";
   }
   function save(force) {
     var now = Date.now();
-    if (!force && now - lastFlush < 300) { return; }
+    if (!force && now - lastFlush < 800) { return; }
     lastFlush = now;
     try { localStorage.setItem(KEY, JSON.stringify(buf)); } catch (e) {}
   }
   function push(src, msg) {
     msg = String(msg);
-    if (msg.length > 600) { msg = msg.slice(0, 600) + "..."; }
+    if (msg.length > 420) { msg = msg.slice(0, 420) + "..."; }
     buf.push([stamp(), src, msg]);
     while (buf.length > MAX) { buf.shift(); }
     save(false);
@@ -272,7 +290,7 @@ window.nwCopyLog = function () {
   var memTxt = "n/a";
   try { if (window.performance && performance.memory) { memTxt = Math.round(performance.memory.usedJSHeapSize / 1048576) + "MB"; } } catch (e) {}
   push("boot", "=== page boot session=" + session + " ===");
-  push("boot", "build=" + window.nwBuild + " url=" + location.href + " standalone=" + isStandalone + " dpr=" + window.devicePixelRatio + " screen=" + screen.width + "x" + screen.height + " window=" + window.innerWidth + "x" + window.innerHeight + " jsMem=" + memTxt);
+  push("boot", "build=" + window.nwBuild + " url=" + location.href + " standalone=" + isStandalone + " dpr=" + window.devicePixelRatio + (window.nwNativeDpr && window.nwNativeDpr !== window.devicePixelRatio ? " (native " + window.nwNativeDpr + ")" : "") + " screen=" + screen.width + "x" + screen.height + " window=" + window.innerWidth + "x" + window.innerHeight + " jsMem=" + memTxt);
   push("boot", "ua=" + navigator.userAgent);
   if (prevTail && !prevClean) {
     push("boot", "WARNING previous session ended WITHOUT pagehide (crash / OS kill / force reload?) last entry: " + prevTail[0] + " [" + prevTail[1] + "] " + prevTail[2]);
@@ -381,7 +399,7 @@ if ('serviceWorker' in navigator) {
 
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":3004212,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":false,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":3004132,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
