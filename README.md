@@ -332,6 +332,13 @@ lines), written by both the page (`web/head_include.html`) and the game (`main.g
   level complete and pause menu lines also end with `| wasm=… nodes=… orphan=… objs=… texmem=…`
   so a crash right after an event still has numbers. Tool picks, palette picks, belt paths,
   operator/duplicator/machine placements, erases, machine moves and speed toggles are logged too.
+- **Glyph-atlas discipline**: Godot allocates a glyph atlas texture per (font, size) and each
+  atlas page costs several MB on the web, so nothing animates the font size any more. Pop-in
+  effects (comic text popups in `floor_view.gd`, the LEVEL COMPLETE title/card numbers/counter in
+  `complete_overlay.gd`) use a FIXED size snapped to a short palette (`FS_PALETTE` / `_snap_fs`)
+  and scale via `draw_set_transform`; menu background glyphs use three fixed sizes. Before this,
+  animating sizes through every integer had cached ~40 sizes → `texmem` 116.7 MB on iPhone
+  (now ~12-20 MB) and pushed the wasm heap to 228 MB.
 - **High-DPR cap (phones)**: `head_include.html` caps `window.devicePixelRatio` at 2 before Godot
   boots (iPhone 3x → 2x), cutting the WebGL backing store from ~1170×2391 to ~780×1594
   (2.25× fewer pixels to shade, less canvas/GPU memory) while keeping the CSS layout identical;

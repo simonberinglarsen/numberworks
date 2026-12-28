@@ -392,7 +392,26 @@ func _rrect(rect: Rect2, color: Color, radius: int, border_color: Color = Color(
 	draw_style_box(sb, rect)
 
 
+## Short palette of font sizes actually rasterised in the floor view. Godot keeps a glyph atlas
+## texture per (font, size) and each atlas page costs several MB on the web, so every dynamic
+## size is snapped to this palette and "pop" animations scale via the draw transform instead of
+## changing the font size every frame (that used to pile up 100+ MB of texture memory).
+const FS_PALETTE := [12, 16, 20, 24, 28, 32, 36, 44, 52, 60, 72, 84]
+
+
+func _snap_fs(px: float) -> int:
+	var best: int = FS_PALETTE[0]
+	var bd: float = 1.0e9
+	for v in FS_PALETTE:
+		var d: float = absf(float(v) - px)
+		if d < bd:
+			bd = d
+			best = int(v)
+	return best
+
+
 func _text(text: String, rect: Rect2, fsize: int, color: Color) -> void:
+	fsize = _snap_fs(float(fsize))
 	var font: Font = UI_FONT
 	var asc := font.get_ascent(fsize)
 	var desc := font.get_descent(fsize)
@@ -1111,14 +1130,18 @@ func _draw_particles() -> void:
 				if s_txt != "":
 					var font: Font = UI_FONT
 					# pop in oversized, settle, tilt randomly and wobble while floating up:
-					# white fill, thick black border, hard black drop shadow
-					var fs: int = int(psize * (1.0 + 0.38 * (1.0 - t)))
+					# white fill, thick black border, hard black drop shadow.
+					# The glyph size is FIXED per popup (snapped to FS_PALETTE) and the pop-in is a
+					# draw-transform scale: animating the font size through 20 integers would
+					# allocate a fresh glyph atlas texture for every integer (MBs each on web).
+					var fs: int = _snap_fs(psize)
+					var pop: float = 1.0 + 0.38 * (1.0 - t)
 					var tw: float = font.get_string_size(s_txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 					var asc := font.get_ascent(fs)
 					var desc := font.get_descent(fs)
 					var tilt: float = float(p.rot) + sin(_time * 7.5 + float(p.spin)) * 0.06
 					var base_pos: Vector2 = size * 0.5 * (1.0 - _shake_scale) + _shake_off
-					draw_set_transform(base_pos + pos * _shake_scale, tilt, Vector2(_shake_scale, _shake_scale))
+					draw_set_transform(base_pos + pos * _shake_scale, tilt, Vector2(_shake_scale * pop, _shake_scale * pop))
 					var base := Vector2(-tw * 0.5, (asc - desc) * 0.5)
 					var black := Color(0.0, 0.0, 0.0, alpha)
 					var out_w: int = maxi(5, int(round(float(fs) * 0.22)))      # thick chunky border

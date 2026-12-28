@@ -55,7 +55,7 @@ func _ready() -> void:
 	for i in glyph_txt.size():
 		_glyphs.append({
 			"txt": glyph_txt[i], "x": _rng.randf_range(0.05, 0.95), "y": _rng.randf_range(0.05, 0.95),
-			"ph": _rng.randf() * TAU, "size": _rng.randf_range(38.0, 64.0),
+			"ph": _rng.randf() * TAU, "size": float(GLYPH_FS[i % GLYPH_FS.size()]),
 		})
 	for i in 30:
 		_embers.append({
@@ -495,11 +495,27 @@ func _draw_gear(c: Vector2, r: float, teeth: int, rot: float, fill: Color, edge:
 	draw_circle(c, r * 0.085, Color("#071226"))
 
 
+## Glyph sizes for the faint background operators: one glyph atlas texture is allocated per
+## (font, size) on the web, so the background text sticks to three fixed sizes.
+const GLYPH_FS := [40, 52, 64]
+
+
+func _snap_glyph_fs(px: float) -> int:
+	var best: int = GLYPH_FS[0]
+	var bd: float = 1.0e9
+	for v in GLYPH_FS:
+		var d: float = absf(float(v) - px)
+		if d < bd:
+			bd = d
+			best = int(v)
+	return best
+
+
 func _draw_glyphs(w: float, h: float, u: float) -> void:
 	for g in _glyphs:
 		var gy: float = float(g["y"]) * h + sin(_t * 0.5 + float(g["ph"])) * 14.0 * u
 		var gpos := Vector2(float(g["x"]) * w, gy)
-		var gfs: int = int(float(g["size"]) * u)
+		var gfs: int = _snap_glyph_fs(float(g["size"]) * u)
 		var gcol := Color(0.78, 0.92, 0.98, 0.055)
 		draw_set_transform(gpos, sin(_t * 0.33 + float(g["ph"])) * 0.32, Vector2.ONE)
 		var txt: String = String(g["txt"])
@@ -604,7 +620,8 @@ func _draw_bg_block(center: Vector2, v: int, radius: float, pulse: float = 0.0) 
 	draw_colored_polygon(_poly(center + Vector2(-radius * 0.16, -radius * 0.24), radius * 0.56, edges, rot0), Color(1.0, 1.0, 1.0, 0.24))
 	draw_circle(center + Vector2(-radius * 0.36, -radius * 0.44), maxf(1.6, radius * 0.105), Color(1.0, 1.0, 1.0, 0.6))
 	var txt := str(v)
-	var fs: int = int(radius * (1.0 if txt.length() <= 2 else 0.68))
+	# quantise to 4 px steps so the pulsing block radius doesn't spawn a new glyph atlas per beat
+	var fs: int = maxi(8, int(round(radius * (1.0 if txt.length() <= 2 else 0.68) / 4.0)) * 4)
 	var tw: float = UI_FONT.get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 	var asc := UI_FONT.get_ascent(fs)
 	var desc := UI_FONT.get_descent(fs)

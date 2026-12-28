@@ -217,10 +217,15 @@ func _draw() -> void:
 	var tp: float = clampf(_t / 0.42, 0.0, 1.0)
 	var tscale: float = 0.65 + 0.35 * _ease_out_back(tp)
 	var title: String = "ALL 100 LEVELS CLEAR!" if _final else "LEVEL COMPLETE!"
-	var tfs: int = int((39.0 if _final else 44.0) * tscale)
+	# fixed glyph size + transform scale for the pop-in: a font size that changes every frame
+	# would allocate a new glyph atlas texture for each integer size (MBs each on the web)
+	var tfs: int = _snap_fs(39.0 if _final else 44.0)
 	var ty: float = r.position.y + 72.0
-	draw_string_outline(font, Vector2(r.position.x, ty), title, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, tfs, 7, Color(0.04, 0.10, 0.13, 0.95))
-	draw_string(font, Vector2(r.position.x, ty), title, HORIZONTAL_ALIGNMENT_CENTER, r.size.x, tfs, COL_GOLD)
+	var ttw: float = font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs).x
+	draw_set_transform(Vector2(ctr.x, ty), 0.0, Vector2(tscale, tscale))
+	draw_string_outline(font, Vector2(-ttw * 0.5, 0.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, 7, Color(0.04, 0.10, 0.13, 0.95))
+	draw_string(font, Vector2(-ttw * 0.5, 0.0), title, HORIZONTAL_ALIGNMENT_LEFT, -1, tfs, COL_GOLD)
+	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	# subtitle
 	var sub: String = ""
 	if _final:
@@ -262,18 +267,21 @@ func _draw() -> void:
 			_rr(Rect2(card.position + Vector2(0.0, 7.0 * pop), card.size), Color(0.02, 0.07, 0.09, 0.42), rad)
 			_rr(card, bg, rad, OUTLINE, maxf(2.0, 4.0 * pop))
 			_rr(Rect2(card.position.x + 8.0 * pop, card.position.y + 6.0 * pop, card.size.x - 16.0 * pop, card.size.y * 0.20), Color(1.0, 1.0, 1.0, 0.22), int(card.size.y * 0.10))
-			# target number
-			var t_fs: int = int((60.0 if target < 10 else (52.0 if target < 100 else 44.0)) * pop)
-			_text(str(target), Rect2(card.position.x, card.position.y + card.size.y * 0.12, card.size.x, card.size.y * 0.44), t_fs, fg)
-			# count-up 0 -> need
+			# target number + count-up 0 -> need, both at FIXED glyph sizes popped in via a
+			# draw-transform scale around the card centre (see FS_PALETTE note above)
 			var kc: float = clampf((_t - delay - 0.22) / 0.6, 0.0, 1.0)
 			var shown: int = int(round(float(need) * (1.0 - pow(1.0 - kc, 3.0))))
 			var cnt_txt := "%d/%d" % [shown, need]
-			var c_fs: int = int((25.0 if cnt_txt.length() <= 4 else 21.0) * pop)
+			var t_fs: int = _snap_fs(60.0 if target < 10 else (52.0 if target < 100 else 44.0))
+			var c_fs: int = _snap_fs(25.0 if cnt_txt.length() <= 4 else 21.0)
 			# small dark plate behind the counter for readability
 			var plate := Rect2(card.position.x + card.size.x * 0.14, card.position.y + card.size.y * 0.62, card.size.x * 0.72, card.size.y * 0.19)
 			_rr(plate, Color(0.05, 0.12, 0.15, 0.34), int(plate.size.y * 0.5))
-			_text(cnt_txt, plate, c_fs, fg)
+			# draw in card-local coordinates (0,0 = card centre): the transform adds the centre
+			draw_set_transform(Vector2(cx, cy), 0.0, Vector2(pop, pop))
+			_text(str(target), Rect2(-cw * 0.5, -ch * 0.5 + ch * 0.12, cw, ch * 0.44), t_fs, fg)
+			_text(cnt_txt, Rect2(-cw * 0.5 + cw * 0.14, -ch * 0.5 + ch * 0.62, cw * 0.72, ch * 0.19), c_fs, fg)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 			# completion: ring pulse + sparkle stars + green check badge
 			var done_t: float = _t - (delay + 0.22 + 0.6)
 			if done_t > 0.0 and done_t < 0.45:
@@ -305,9 +313,25 @@ func _rr(r: Rect2, col: Color, rad: int, border: Color = Color(0, 0, 0, 0), bw: 
 	draw_style_box(sb, r)
 
 
+## Glyph sizes actually rasterised by the overlay (one atlas texture per size on the web).
+const FS_PALETTE := [20, 24, 40, 44, 52, 60]
+
+
+func _snap_fs(px: float) -> int:
+	var best: int = FS_PALETTE[0]
+	var bd: float = 1.0e9
+	for v in FS_PALETTE:
+		var d: float = absf(float(v) - px)
+		if d < bd:
+			bd = d
+			best = int(v)
+	return best
+
+
 func _text(text: String, rect: Rect2, fsize: int, color: Color) -> void:
 	if fsize < 4:
 		return
+	fsize = _snap_fs(float(fsize))
 	var font: Font = UI_FONT
 	var asc := font.get_ascent(fsize)
 	var desc := font.get_descent(fsize)
