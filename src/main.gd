@@ -842,7 +842,9 @@ func _status_line() -> String:
 	var draws: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
 	var prims: int = int(Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME))
 	var res_count: int = int(Performance.get_monitor(Performance.OBJECT_RESOURCE_COUNT))
-	return "hb screen=%s level=%d depth=%d path=%d tick=%d win=%s speed=%d fps=%d parts=%d cell=%.1f items=%d mach=%d | %s res=%d draws=%d prims=%d" % [_screen_name(), Sim.level, d, Sim.path.size(), Sim.tick_count, str(Sim.win), Sim.speed, Engine.get_frames_per_second(), nparts, vcell, nitems, nmach, _mem_tag(), res_count, draws, prims]
+	var bufmem: float = Performance.get_monitor(Performance.RENDER_BUFFER_MEM_USED) / 1048576.0
+	var vidmem: float = Performance.get_monitor(Performance.RENDER_VIDEO_MEM_USED) / 1048576.0
+	return "hb screen=%s level=%d depth=%d path=%d tick=%d win=%s speed=%d fps=%d parts=%d cell=%.1f items=%d mach=%d | %s res=%d draws=%d prims=%d bufmem=%.1fMB vidmem=%.1fMB" % [_screen_name(), Sim.level, d, Sim.path.size(), Sim.tick_count, str(Sim.win), Sim.speed, Engine.get_frames_per_second(), nparts, vcell, nitems, nmach, _mem_tag(), res_count, draws, prims, bufmem, vidmem]
 
 
 ## Compact memory snapshot for event log lines (so a crash right after an event still has numbers).

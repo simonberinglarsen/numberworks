@@ -26,6 +26,23 @@ func _init(p_depth: int = 0, p_machine: MachineData = null) -> void:
 		cells[i] = GridCell.new()
 
 
+## Break the RefCounted reference cycles (floor <-> machines <-> cells) so a discarded floor and
+## its machines can actually be freed by ref-counting (old levels / erased machines used to leak).
+func dispose() -> void:
+	for m in machines:
+		if m != null:
+			if m.floor != null and m.floor != self:
+				m.floor.dispose()
+			m.floor = null
+			m.parent_floor = null
+	machines.clear()
+	for c in cells:
+		if c != null:
+			c.machine = null
+	events.clear()
+	parent_machine = null
+
+
 # ------------------------------------------------------------------ helpers
 
 func idx(p: Vector2i) -> int:

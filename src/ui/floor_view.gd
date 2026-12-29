@@ -381,14 +381,28 @@ func _pointer_up(pos: Vector2) -> void:
 
 # ------------------------------------------------------------------ drawing primitives
 
+# rounded-rect styleboxes cached by (colour, radius, border): the floor draws hundreds of them
+# every frame, and building a fresh StyleBoxFlat (+ its RenderingServer canvas item) each time was
+# a large slice of the per-frame CPU cost on phones. Alpha is quantised to 1/32 steps so pulsing
+# flashes reuse the same stylebox instead of spawning a new key every frame.
+var _sb_cache: Dictionary = {}
+
 func _rrect(rect: Rect2, color: Color, radius: int, border_color: Color = Color(0, 0, 0, 0), border_w: int = 0) -> void:
-	var sb := StyleBoxFlat.new()
-	sb.bg_color = color
-	sb.set_corner_radius_all(radius)
-	sb.corner_detail = 6
-	if border_w > 0:
-		sb.border_color = border_color
-		sb.set_border_width_all(border_w)
+	var q := Color(color.r, color.g, color.b, roundf(color.a * 32.0) / 32.0)
+	var bq: Color = Color(border_color.r, border_color.g, border_color.b, roundf(border_color.a * 32.0) / 32.0) if border_w > 0 else Color(0, 0, 0, 0)
+	var key: String = "%d|%d|%d|%d" % [q.to_rgba32(), radius, border_w, bq.to_rgba32()]
+	var sb: StyleBoxFlat = _sb_cache.get(key, null)
+	if sb == null:
+		if _sb_cache.size() > 480:
+			_sb_cache.clear()
+		sb = StyleBoxFlat.new()
+		sb.bg_color = q
+		sb.set_corner_radius_all(radius)
+		sb.corner_detail = 6
+		if border_w > 0:
+			sb.border_color = bq
+			sb.set_border_width_all(border_w)
+		_sb_cache[key] = sb
 	draw_style_box(sb, rect)
 
 

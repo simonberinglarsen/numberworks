@@ -194,11 +194,13 @@ capped at 99.
   original level-complete tune with
   `python tools/audio/compose_soundtrack.py --only complete [--report]`
   (needs numpy, scipy and ffmpeg; deterministic).
-  **iOS crash workaround**: `project.godot` sets `audio/general/default_playback_type.web=0`
+  **Web audio playback type**: `project.godot` sets `audio/general/default_playback_type.web=0`
   (Stream instead of the web default `1` = Sample). Godot's Sample playback creates a Web Audio
-  source per `AudioStreamPlayer.play()`; on iPhone WebKit this leaks and reloads/crashes the page
-  after minutes of frequent SFX plays (godotengine/godot#116750, still open; Stream mixes inside
-  Godot and feeds one output, so it doesn't crash). The boot log shows `web_pb=0` when active.
+  source per `AudioStreamPlayer.play()`; on iPhone WebKit that leaks and reloads/crashes the page
+  after minutes of frequent plays (godotengine/godot#116750, still open; Stream mixes inside
+  Godot and feeds one output). Verified on the live build (`web_pb=0`, wasm heap dropped
+  115 → 80 MB because streams aren't decoded up front) — note this alone did NOT stop the
+  periodic iOS page kill (see diagnostics section), the kill persisted after ~6–7 min of play.
 - **LEVEL COMPLETE overlay** (`src/ui/complete_overlay.gd`): dim + looping confetti rain, one
   chunky card per bucket in its colour that pops in with overshoot, counts `0 → need`, gets a
   green check + sparkle ring, and an **OK** button that fades in once the cards have landed.
@@ -333,7 +335,18 @@ lines), written by both the page (`web/head_include.html`) and the game (`main.g
   live particle count, cell size, items/machines on the active floor, **wasm linear heap MB**
   (`engine.rtenv.HEAPU8.length/1MB` — works on iOS Safari where `performance.memory` doesn't
   exist; JS heap MB is added on Chromium), Godot node count, orphan nodes, object count,
-  resource count, draw calls, primitives and texture memory (`RENDER_TEXTURE_MEM_USED`).
+  resource count, draw calls, primitives, texture memory (`RENDER_TEXTURE_MEM_USED`), buffer
+  memory (`RENDER_BUFFER_MEM_USED`) and total video memory (`RENDER_VIDEO_MEM_USED`).
+- **Findings on the iPhone page-kill hunt**: glyph atlases (fixed font sizes) brought
+  `texmem` from 116.7 MB → 21.9 MB and `wasm` from 227.8 → 79.8 MB; with Stream audio the wasm
+  heap stays flat at 79.8 MB and `bufmem`/`vidmem`/`nodes`/`objs` are flat too — yet WebKit
+  still kills the standalone web-app page after ~6–7 min of heavy play with no JS error, no
+  `webglcontextlost` and no `pagehide` (crash lengths: 2:46 → 3:10 → 6:25 → 6:51). This matches
+  open engine/OS-level reports (godotengine/godot#110187, #116750) rather than a game-state
+  leak. `src/ui/floor_view.gd` caches its `StyleBoxFlat` rounded rects (`_sb_cache`, bounded)
+  instead of allocating hundreds per frame, and `FactoryFloor.dispose()` breaks the
+  floor↔machine RefCounted cycles so old levels / erased machines are freed (was ~300 leaked
+  objects per level start).
 - **Memory snapshot on events**: boot, menu, floor changes, level start (`level_ready`), WIN,
   level complete and pause menu lines also end with `| wasm=… nodes=… orphan=… objs=… texmem=…`
   so a crash right after an event still has numbers. Tool picks, palette picks, belt paths,

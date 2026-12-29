@@ -38,6 +38,8 @@ func build_level(level_num: int = 1) -> void:
 	level = clampi(level_num, 1, Levels.TOTAL)
 	current_def = Levels.get_level(level)
 	unlocks = Levels.unlock_for(level)
+	if root != null:
+		root.dispose()          # break floor<->machine reference cycles so the old level is freed
 	root = FactoryFloor.new(0)
 	path = [root]
 	tick_count = 0
@@ -329,6 +331,10 @@ func erase(pos: Vector2i) -> bool:
 					if f.cell(fp).machine == m:
 						f.set_cell(fp, GridCell.new())
 			f.machines.erase(m)
+			if m.floor != null:
+				m.floor.dispose()
+				m.floor = null
+			m.parent_floor = null
 			changed.emit()
 			return true
 	return false
