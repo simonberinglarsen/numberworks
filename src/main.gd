@@ -94,6 +94,7 @@ var _sfx_streams: Dictionary = {}
 var _sfx_idx: int = 0
 var _last_erase_sfx_ms: int = 0
 var _last_vol_sfx_ms: int = 0
+var _fx_sfx_ms: int = 0
 
 # audio settings (persisted in the save file, edited in the SETTINGS sheet)
 var music_on: bool = true
@@ -166,7 +167,7 @@ func _ready() -> void:
 		var bt = _js_eval("window.nwBuild || 'dev'")
 		if bt != null and str(bt) != "" and str(bt) != "<null>" and str(bt) != "null":
 			_build_tag = str(bt)
-	_log("game boot build=%s level=%d saved=%d web=%s engine=%s view=%s window=%s | %s" % [_build_tag, Sim.level, _saved_level, str(OS.has_feature("web")), str(Engine.get_version_info().get("string", "")), str(get_viewport().get_visible_rect().size), str(DisplayServer.window_get_size()), _mem_tag()])
+	_log("game boot build=%s level=%d saved=%d web=%s engine=%s web_pb=%s view=%s window=%s | %s" % [_build_tag, Sim.level, _saved_level, str(OS.has_feature("web")), str(Engine.get_version_info().get("string", "")), str(ProjectSettings.get_setting("audio/general/default_playback_type.web")), str(get_viewport().get_visible_rect().size), str(DisplayServer.window_get_size()), _mem_tag()])
 
 	if _demo_mode:
 		start_level(Levels.TOTAL)       # demo factory needs all tools + the 4 classic buckets
@@ -979,9 +980,15 @@ func _on_card_done(index: int) -> void:
 
 
 ## Sim fx events → light sound effects (only for the floor on screen; pool/pin ticks stay silent).
+## Rate-limited to ~11 play() calls/s: a busy factory at 4× speed would otherwise fire dozens of
+## barely-audible op/dup blips every second, which is needless audio load on phones.
 func _on_sim_fx_audio(f: FactoryFloor, ev: Dictionary) -> void:
 	if f == null or Sim.active_floor() != f:
 		return
+	var now_ms: int = Time.get_ticks_msec()
+	if now_ms - _fx_sfx_ms < 90:
+		return
+	_fx_sfx_ms = now_ms
 	match String(ev.get("k", "")):
 		"bucket":
 			_sfx("coin", -13.0, 1.0, 0.06)

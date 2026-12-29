@@ -190,9 +190,15 @@ capped at 99.
   −34…−2 dB (70% default), SFX volume trims every effect by 0…−22 dB, per-effect gains balance
   the raw recordings; toggling off / sliding to 0 mutes that channel. Settings persist in
   `user://numberworks.cfg`. Pool / pin-out ticks stay silent so the coin + clink rhythm isn't
-  drowned out. Regenerate the original level-complete tune with
+  drowned out, and sim-fx blips are rate-limited to ~11 `play()` calls/s. Regenerate the
+  original level-complete tune with
   `python tools/audio/compose_soundtrack.py --only complete [--report]`
   (needs numpy, scipy and ffmpeg; deterministic).
+  **iOS crash workaround**: `project.godot` sets `audio/general/default_playback_type.web=0`
+  (Stream instead of the web default `1` = Sample). Godot's Sample playback creates a Web Audio
+  source per `AudioStreamPlayer.play()`; on iPhone WebKit this leaks and reloads/crashes the page
+  after minutes of frequent SFX plays (godotengine/godot#116750, still open; Stream mixes inside
+  Godot and feeds one output, so it doesn't crash). The boot log shows `web_pb=0` when active.
 - **LEVEL COMPLETE overlay** (`src/ui/complete_overlay.gd`): dim + looping confetti rain, one
   chunky card per bucket in its colour that pops in with overshoot, counts `0 → need`, gets a
   green check + sparkle ring, and an **OK** button that fades in once the cards have landed.
